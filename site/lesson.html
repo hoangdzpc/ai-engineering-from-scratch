@@ -1593,6 +1593,9 @@
           <line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
       </button>
+      <button class="lang-toggle" id="langToggle" aria-label="Chuyển ngôn ngữ / Switch language" title="Chuyển ngôn ngữ / Switch language" type="button">
+        <span class="lang-label" id="langLabel">EN</span>
+      </button>
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme" type="button">
         <span class="theme-icon" id="themeIcon">N</span>
       </button>
@@ -1694,6 +1697,27 @@
           localStorage.setItem('theme', next);
           updateThemeIcon();
           updateMermaidThemeAndRerender();
+        });
+      }
+
+      // Language switch: EN (docs/en.md) by default, VI (docs/vi.md) when chosen.
+      // Choice persists in localStorage; fetchLesson falls back to en.md if a
+      // lesson has no vi.md yet.
+      function getLang() {
+        return localStorage.getItem('aifs-lang') === 'vi' ? 'vi' : 'en';
+      }
+      function updateLangLabel() {
+        var el = document.getElementById('langLabel');
+        if (el) el.textContent = getLang() === 'vi' ? 'VI' : 'EN';
+      }
+      updateLangLabel();
+      var langBtn = document.getElementById('langToggle');
+      if (langBtn) {
+        langBtn.addEventListener('click', function () {
+          localStorage.setItem('aifs-lang', getLang() === 'vi' ? 'en' : 'vi');
+          updateLangLabel();
+          var p = new URLSearchParams(window.location.search).get('path');
+          if (p) fetchLesson(p);
         });
       }
 
@@ -1856,35 +1880,46 @@
         // via build-meta.js), so PR preview deploys render their own lesson
         // edits instead of always pulling main. Falls back to main.
         var ref = (typeof window !== 'undefined' && window.__AIFS_REF) ? window.__AIFS_REF : 'main';
-        var base = 'https://raw.githubusercontent.com/rohitg00/ai-engineering-from-scratch/' + ref + '/';
-        var rawUrl = base + path + '/docs/en.md';
-        var quizUrl = base + path + '/quiz.json';
+        var base = 'https://raw.githubusercontent.com/hoangdzpc/ai-engineering-from-scratch/' + ref + '/';
+        // On localhost, read straight from the repo working tree (served from the
+        // repo root) so local vi.md files and edits render without pushing first.
+        var isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+        var docBase = isLocal ? '../' : base;
+        var quizUrl = (isLocal ? '../' : base) + path + '/quiz.json';
+        var lang = (typeof getLang === 'function') ? getLang() : 'en';
 
-        fetch(rawUrl)
-          .then(function (res) {
-            if (!res.ok) throw new Error('fetch-failed');
-            return res.text();
-          })
-          .then(function (md) {
-            try {
-              renderLesson(md);
-            } catch (err) {
-              console.error('renderLesson failed', err);
-              showError('Render error', 'Loaded the lesson markdown but failed to render it. Details in the browser console.');
-              return;
-            }
-            fetch(quizUrl)
-              .then(function (res) { return res.ok ? res.json() : null; })
-              .catch(function () { return null; })
-              .then(function (data) {
-                if (!data) return;
-                try { renderQuiz(data); }
-                catch (err) { console.error('renderQuiz failed', err); }
-              });
-          })
-          .catch(function () {
-            showError('Lesson not found', 'Could not fetch the lesson at <code>' + escapeHtml(path) + '</code>. It may not have been written yet.');
-          });
+        // Try the chosen language; if the Vietnamese doc is missing, fall back to
+        // English so untranslated lessons still render.
+        function load(docFile, allowFallback) {
+          fetch(docBase + path + '/docs/' + docFile)
+            .then(function (res) {
+              if (!res.ok) throw new Error('fetch-failed');
+              return res.text();
+            })
+            .then(function (md) {
+              try {
+                renderLesson(md);
+              } catch (err) {
+                console.error('renderLesson failed', err);
+                showError('Render error', 'Loaded the lesson markdown but failed to render it. Details in the browser console.');
+                return;
+              }
+              fetch(quizUrl)
+                .then(function (res) { return res.ok ? res.json() : null; })
+                .catch(function () { return null; })
+                .then(function (data) {
+                  if (!data) return;
+                  try { renderQuiz(data); }
+                  catch (err) { console.error('renderQuiz failed', err); }
+                });
+            })
+            .catch(function () {
+              if (allowFallback) { load('en.md', false); return; }
+              showError('Lesson not found', 'Could not fetch the lesson at <code>' + escapeHtml(path) + '</code>. It may not have been written yet.');
+            });
+        }
+
+        load(lang === 'vi' ? 'vi.md' : 'en.md', lang === 'vi');
       }
 
       function showError(title, msg) {
@@ -3011,7 +3046,7 @@
           cb(null, ghApiCache[apiPath]);
           return;
         }
-        fetch('https://api.github.com/repos/rohitg00/ai-engineering-from-scratch/contents/' + apiPath, {
+        fetch('https://api.github.com/repos/hoangdzpc/ai-engineering-from-scratch/contents/' + apiPath, {
           headers: { 'Accept': 'application/vnd.github.v3+json' }
         }).then(function (res) {
           if (!res.ok) throw new Error(res.status);
@@ -3069,7 +3104,7 @@
         ghApiFetch(lessonPath + '/outputs', function (err, data) {
           var el = document.getElementById('outputsContent');
           if (err || !data || !Array.isArray(data) || data.length === 0) {
-            el.innerHTML = '<div class="panel-fallback"><a href="https://github.com/rohitg00/ai-engineering-from-scratch/tree/main/' + lessonPath + '" target="_blank" rel="noopener">View lesson on GitHub</a></div>';
+            el.innerHTML = '<div class="panel-fallback"><a href="https://github.com/hoangdzpc/ai-engineering-from-scratch/tree/main/' + lessonPath + '" target="_blank" rel="noopener">View lesson on GitHub</a></div>';
             return;
           }
 
@@ -3127,7 +3162,7 @@
         ghApiFetch(lessonPath + '/code', function (err, data) {
           var el = document.getElementById('codeContent');
           if (err || !data || !Array.isArray(data) || data.length === 0) {
-            el.innerHTML = '<div class="panel-fallback"><a href="https://github.com/rohitg00/ai-engineering-from-scratch/tree/main/' + lessonPath + '" target="_blank" rel="noopener">View lesson on GitHub</a></div>';
+            el.innerHTML = '<div class="panel-fallback"><a href="https://github.com/hoangdzpc/ai-engineering-from-scratch/tree/main/' + lessonPath + '" target="_blank" rel="noopener">View lesson on GitHub</a></div>';
             return;
           }
 
